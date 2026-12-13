@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ScanBudget mockup v1</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+<!--
+  ScanBudget (working name) - MOCKUP v1, 2026-12-13
+  Android + iOS app (Flutter later). Scan a receipt -> the total is found -> choose a category -> one expense.
+  Monthly budget on the home screen, warning near the budget, red when it is exceeded.
+  6 phone screens + a language switch (EN / ES / FR) at the top: every text and every amount changes
+  (amounts use the language's own number format). Fake data only.
+-->
+<style>
+  :root {
+    --bg:#eef1f6; --ink:#141b2d; --muted:#6b7487; --line:#e3e7ef; --card:#fff;
+    --brand:#3b5bdb; --brand-soft:#e8edff; --ok:#16a34a; --ok-soft:#e7f7ec;
+    --warn:#ea8a00; --warn-soft:#fff3df; --bad:#dc2626; --bad-soft:#fde8e8;
+  }
+  * { box-sizing:border-box }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.4 Inter, "Segoe UI", Arial, sans-serif }
+  .top { display:flex; align-items:center; gap:16px; flex-wrap:wrap; padding:16px 24px; background:#fff; border-bottom:1px solid var(--line) }
+  .top h1 { margin:0; font-size:18px } .top p { margin:0; color:var(--muted); font-size:13px }
+  .langs { margin-left:auto; display:flex; gap:6px }
+  .langs button { border:1px solid var(--line); background:#fff; border-radius:999px; padding:6px 14px; font:600 13px Inter; cursor:pointer }
+  .langs button.on { background:var(--brand); color:#fff; border-color:var(--brand) }
+  .grid { display:flex; flex-wrap:wrap; gap:26px; justify-content:center; padding:24px }
+  .col { display:flex; flex-direction:column; align-items:center; gap:10px }
+  .cap { font-weight:700; font-size:13px } .cap span { display:block; font-weight:400; color:var(--muted); font-size:12px; max-width:300px; text-align:center }
+
+  /* the phone */
+  .phone { width:300px; height:620px; border-radius:38px; background:#0b0f19; padding:10px; box-shadow:0 20px 40px rgba(20,27,45,.18) }
+  .scr { width:100%; height:100%; border-radius:30px; background:#f7f8fb; overflow:hidden; position:relative; display:flex; flex-direction:column }
+  .status { height:30px; display:flex; justify-content:space-between; align-items:center; padding:0 22px; font-size:11px; font-weight:600 }
+  .body { flex:1; padding:6px 16px 16px; display:flex; flex-direction:column; gap:10px; overflow:hidden }
+  .hrow { display:flex; align-items:center; justify-content:space-between }
+  .hrow h2 { margin:0; font-size:17px } .hrow small { color:var(--muted) }
+  .chip { font-size:11px; font-weight:600; border-radius:999px; padding:3px 9px; background:var(--brand-soft); color:var(--brand) }
+
+  /* budget card */
+  .budget { background:var(--card); border-radius:18px; padding:14px; box-shadow:0 1px 0 var(--line) }
+  .budget .lbl { color:var(--muted); font-size:12px }
+  .budget .big { font-size:26px; font-weight:800; letter-spacing:-.5px } .budget .big small { font-size:13px; color:var(--muted); font-weight:500 }
+  .bar { height:10px; border-radius:6px; background:#edf0f5; overflow:hidden; margin:8px 0 6px }
+  .bar i { display:block; height:100% ; border-radius:6px }
+  .brow { display:flex; justify-content:space-between; font-size:12px; color:var(--muted) }
+  .alert { display:flex; gap:8px; align-items:center; border-radius:12px; padding:8px 10px; font-size:12px; font-weight:600; margin-top:8px }
+  .alert.warn { background:var(--warn-soft); color:#9a5a00 } .alert.bad { background:var(--bad-soft); color:var(--bad) }
+  .alert .dot { width:8px; height:8px; border-radius:50%; background:currentColor; flex:none }
+
+  .sec { font-size:12px; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:.06em }
+  .cats { display:grid; grid-template-columns:1fr 1fr; gap:6px }
+  .cat { background:#fff; border-radius:12px; padding:7px 9px; font-size:12px }
+  .cat b { display:block; font-size:13px } .cat .mini { height:4px; border-radius:3px; background:#edf0f5; margin-top:5px; overflow:hidden } .cat .mini i { display:block; height:100%; background:var(--brand) }
+  .list { display:flex; flex-direction:column; gap:6px }
+  .item { display:flex; align-items:center; gap:10px; background:#fff; border-radius:12px; padding:8px 10px }
+  .ico { width:30px; height:30px; border-radius:9px; display:grid; place-items:center; font-size:15px; flex:none }
+  .item .t { flex:1; min-width:0 } .item .t b { display:block; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis } .item .t small { color:var(--muted); font-size:11px }
+  .item .a { font-weight:700; font-size:13px }
+  .fab { white-space:nowrap; position:absolute; left:50%; bottom:18px; transform:translateX(-50%); background:var(--brand); color:#fff; border-radius:999px; padding:12px 22px; font-weight:700; display:flex; gap:8px; align-items:center; box-shadow:0 10px 24px rgba(59,91,219,.35) }
+
+  /* scan */
+  .cam { flex:1; background:linear-gradient(160deg,#2b2f3a,#11141b); position:relative; display:flex; align-items:center; justify-content:center }
+  .rcpt { width:150px; height:250px; background:#fbfbf7; border-radius:4px; padding:12px 10px; font:9px/1.5 "Courier New", monospace; color:#333; transform:rotate(-3deg) }
+  .rcpt .tot { white-space:nowrap; font-weight:700; font-size:11px; outline:2px solid #22c55e; outline-offset:2px; border-radius:2px }
+  .frame { position:absolute; inset:60px 40px 120px; border:3px solid rgba(255,255,255,.85); border-radius:16px }
+  .camtxt { position:absolute; top:28px; left:0; right:0; text-align:center; color:#fff; font-size:12px; font-weight:600 }
+  .shutter { position:absolute; bottom:26px; left:50%; transform:translateX(-50%); width:64px; height:64px; border-radius:50%; border:5px solid #fff; background:rgba(255,255,255,.25) }
+  .gal { position:absolute; bottom:44px; left:30px; color:#fff; font-size:11px }
+  .found { position:absolute; bottom:100px; left:16px; right:16px; background:#fff; border-radius:12px; padding:8px 10px; font-size:12px; display:flex; justify-content:space-between }
+
+  /* confirm */
+  .total { background:#fff; border-radius:18px; padding:12px; text-align:center }
+  .total .lbl { color:var(--muted); font-size:12px } .total .v { font-size:34px; font-weight:800; letter-spacing:-1px }
+  .total .edit { font-size:11px; color:var(--brand); font-weight:600 }
+  .fields { background:#fff; border-radius:14px; overflow:hidden }
+  .field { display:flex; justify-content:space-between; padding:9px 12px; font-size:13px; border-bottom:1px solid var(--line) } .field:last-child { border:0 }
+  .field span { color:var(--muted) }
+  .cgrid { display:grid; grid-template-columns:repeat(4,1fr); gap:6px }
+  .cbtn { background:#fff; border-radius:12px; padding:8px 2px; text-align:center; font-size:10.5px; font-weight:600; border:2px solid transparent }
+  .cbtn .e { font-size:18px; display:block } .cbtn.on { border-color:var(--brand); background:var(--brand-soft); color:var(--brand) }
+  .btn { background:var(--brand); color:#fff; border-radius:14px; padding:12px; text-align:center; font-weight:700 }
+  .btn.ghost { background:#fff; color:var(--ink); border:1px solid var(--line) }
+
+  /* budget setup */
+  .money { background:#fff; border-radius:16px; padding:14px; text-align:center }
+  .money .v { font-size:30px; font-weight:800 } .money small { color:var(--muted) }
+  .slider { height:6px; border-radius:4px; background:linear-gradient(90deg,var(--brand) 80%, #e3e7ef 80%); position:relative; margin:14px 4px 6px }
+  .slider::after { content:""; position:absolute; left:80%; top:50%; width:18px; height:18px; border-radius:50%; background:#fff; border:3px solid var(--brand); transform:translate(-50%,-50%) }
+  .row2 { display:flex; justify-content:space-between; align-items:center; background:#fff; border-radius:14px; padding:10px 12px; font-size:13px }
+  .tog { width:36px; height:20px; border-radius:999px; background:var(--brand); position:relative } .tog::after { content:""; position:absolute; right:2px; top:2px; width:16px; height:16px; border-radius:50%; background:#fff }
+  .pro { font-size:10px; font-weight:700; color:#fff; background:linear-gradient(90deg,#7c3aed,#3b5bdb); border-radius:6px; padding:2px 6px }
+
+  /* notification */
+  .notif { position:absolute; top:36px; left:10px; right:10px; background:rgba(255,255,255,.97); border-radius:16px; padding:10px 12px; box-shadow:0 10px 30px rgba(0,0,0,.18); display:flex; gap:10px; font-size:12px; z-index:2 }
+  .notif .app { width:30px; height:30px; border-radius:8px; background:var(--brand); color:#fff; display:grid; place-items:center; font-weight:800; flex:none }
+  .notif b { display:block } .dim { filter:blur(1px); opacity:.55 }
+
+  /* premium */
+  .ph { background:linear-gradient(150deg,#3b5bdb,#7c3aed); color:#fff; border-radius:18px; padding:16px; text-align:center }
+  .ph h3 { margin:4px 0; font-size:19px } .ph p { margin:0; font-size:12px; opacity:.9 }
+  .feat { display:flex; flex-direction:column; gap:6px }
+  .feat div { background:#fff; border-radius:12px; padding:8px 10px; font-size:12.5px; display:flex; gap:8px; align-items:center }
+  .feat div::before { content:"✓"; color:#7c3aed; font-weight:800 }
+  .price { display:flex; gap:8px } .price div { flex:1; background:#fff; border-radius:14px; padding:10px; text-align:center; border:2px solid var(--line); font-size:12px }
+  .price div.on { border-color:#7c3aed } .price b { display:block; font-size:16px }
+  .free { text-align:center; font-size:11px; color:var(--muted) }
+  .note { max-width:980px; margin:0 auto 30px; background:#fff; border-radius:14px; padding:16px 20px; font-size:13px; border:1px solid var(--line) }
+  .note h3 { margin:0 0 6px; font-size:15px } .note ul { margin:0; padding-left:18px }
+</style>
+</head>
+<body>
+<div class="top">
+  <div><h1>ScanBudget <span style="font-weight:400;color:var(--muted)">(working name)</span> · mockup v1</h1>
+  <p>Android + iOS · scan a receipt → total found → choose a category → one expense · monthly budget with warnings</p></div>
+  <div class="langs"><button data-l="en" class="on">English</button><button data-l="es">Español</button><button data-l="fr">Français</button></div>
+</div>
+
+<div class="grid">
+  <!-- 1 HOME (near the budget) -->
+  <div class="col"><div class="cap">1 · <t k="cap1"></t><span><t k="cap1s"></t></span></div>
+  <div class="phone"><div class="scr"><div class="status"><span>9:41</span><span>●●● 100%</span></div>
+    <div class="body">
+      <div class="hrow"><div><small><t k="hello"></t></small><h2><t k="month"></t></h2></div><span class="chip">FREE</span></div>
+      <div class="budget">
+        <div class="lbl"><t k="spent"></t></div>
+        <div class="big"><m v="1240.5"></m> <small><t k="of"></t> <m v="1500"></m></small></div>
+        <div class="bar"><i style="width:83%;background:var(--warn)"></i></div>
+        <div class="brow"><span>83%</span><span><t k="left"></t> <b><m v="259.5"></m></b> · <t k="days"></t></span></div>
+        <div class="alert warn"><span class="dot"></span><t k="near"></t></div>
+      </div>
+      <div class="sec"><t k="bycat"></t></div>
+      <div class="cats">
+        <div class="cat">🛒 <t k="c_food"></t><b><m v="520"></m></b><div class="mini"><i style="width:42%"></i></div></div>
+        <div class="cat">⛽ <t k="c_trans"></t><b><m v="310"></m></b><div class="mini"><i style="width:25%"></i></div></div>
+        <div class="cat">🏠 <t k="c_home"></t><b><m v="260.5"></m></b><div class="mini"><i style="width:21%"></i></div></div>
+        <div class="cat">🎬 <t k="c_fun"></t><b><m v="150"></m></b><div class="mini"><i style="width:12%"></i></div></div>
+      </div>
+      <div class="sec"><t k="recent"></t></div>
+      <div class="list" style="padding-bottom:64px">
+        <div class="item"><div class="ico" style="background:#e7f7ec">🛒</div><div class="t"><b>FreshMart</b><small><t k="today"></t> · <t k="c_food"></t></small></div><div class="a">−<m v="47.85"></m></div></div>
+        <div class="item"><div class="ico" style="background:#e8edff">⛽</div><div class="t"><b>Shell Station</b><small><t k="yest"></t> · <t k="c_trans"></t></small></div><div class="a">−<m v="62"></m></div></div>
+      </div>
+    </div>
+    <div class="fab">📷 <t k="scan"></t></div>
+  </div></div></div>
+
+  <!-- 2 SCAN -->
+  <div class="col"><div class="cap">2 · <t k="cap2"></t><span><t k="cap2s"></t></span></div>
+  <div class="phone"><div class="scr" style="background:#11141b"><div class="status" style="color:#fff"><span>9:41</span><span>●●● 100%</span></div>
+    <div class="cam">
+      <div class="camtxt"><t k="hold"></t></div>
+      <div class="rcpt">FRESHMART<br>Av. Central 12<br>13/12/2026 18:42<br>---------------<br>Milk 1L ....... 1.20<br>Bread .......... 2.10<br>Chicken ....... 12.90<br>Rice 5kg ........ 9.75<br>Olive oil ....... 8.40<br>Apples .......... 4.60<br>Water x6 ........ 3.90<br>Coffee .......... 5.00<br>---------------<br><span class="tot">TOTAL ...... 47.85</span><br>CARD ........... 47.85<br><br>THANK YOU!</div>
+      <div class="frame"></div>
+      <div class="found">✓ <t k="foundt"></t> <b><m v="47.85"></m></b></div>
+      <span class="gal">🖼 <t k="gallery"></t></span>
+      <div class="shutter"></div>
+    </div>
+  </div></div></div>
+
+  <!-- 3 CONFIRM + CATEGORY -->
+  <div class="col"><div class="cap">3 · <t k="cap3"></t><span><t k="cap3s"></t></span></div>
+  <div class="phone"><div class="scr"><div class="status"><span>9:41</span><span>●●● 100%</span></div>
+    <div class="body">
+      <div class="hrow"><h2><t k="newexp"></t></h2><small>✕</small></div>
+      <div class="total"><div class="lbl"><t k="totalf"></t></div><div class="v"><m v="47.85"></m></div><div class="edit">✎ <t k="tapfix"></t></div></div>
+      <div class="fields">
+        <div class="field"><span><t k="store"></t></span><b>FreshMart</b></div>
+        <div class="field"><span><t k="date"></t></span><b><d></d> 18:42</b></div>
+      </div>
+      <div class="sec"><t k="choose"></t></div>
+      <div class="cgrid">
+        <div class="cbtn on"><span class="e">🛒</span><t k="c_food"></t></div>
+        <div class="cbtn"><span class="e">⛽</span><t k="c_trans"></t></div>
+        <div class="cbtn"><span class="e">🏠</span><t k="c_home"></t></div>
+        <div class="cbtn"><span class="e">🎬</span><t k="c_fun"></t></div>
+        <div class="cbtn"><span class="e">💊</span><t k="c_health"></t></div>
+        <div class="cbtn"><span class="e">👕</span><t k="c_shop"></t></div>
+        <div class="cbtn"><span class="e">💡</span><t k="c_bills"></t></div>
+        <div class="cbtn"><span class="e">•••</span><t k="c_other"></t></div>
+      </div>
+      <div style="flex:1"></div>
+      <div class="btn"><t k="save"></t></div>
+    </div>
+  </div></div></div>
+
+  <!-- 4 OVER BUDGET + NOTIFICATION -->
+  <div class="col"><div class="cap">4 · <t k="cap4"></t><span><t k="cap4s"></t></span></div>
+  <div class="phone"><div class="scr"><div class="status"><span>9:41</span><span>●●● 100%</span></div>
+    <div class="notif"><div class="app">S</div><div><b><t k="n_title"></t></b><t k="n_text"></t></div></div>
+    <div class="body dim">
+      <div class="hrow"><div><small><t k="hello"></t></small><h2><t k="month"></t></h2></div><span class="chip">FREE</span></div>
+      <div class="budget">
+        <div class="lbl"><t k="spent"></t></div>
+        <div class="big" style="color:var(--bad)"><m v="1585"></m> <small><t k="of"></t> <m v="1500"></m></small></div>
+        <div class="bar"><i style="width:100%;background:var(--bad)"></i></div>
+        <div class="brow"><span>106%</span><span><t k="over"></t> <b style="color:var(--bad)"><m v="85"></m></b></span></div>
+        <div class="alert bad"><span class="dot"></span><t k="exceeded"></t></div>
+      </div>
+      <div class="sec"><t k="bycat"></t></div>
+      <div class="cats">
+        <div class="cat">🛒 <t k="c_food"></t><b><m v="640"></m></b><div class="mini"><i style="width:40%"></i></div></div>
+        <div class="cat">⛽ <t k="c_trans"></t><b><m v="395"></m></b><div class="mini"><i style="width:25%"></i></div></div>
+        <div class="cat">🏠 <t k="c_home"></t><b><m v="330"></m></b><div class="mini"><i style="width:21%"></i></div></div>
+        <div class="cat">🎬 <t k="c_fun"></t><b><m v="220"></m></b><div class="mini"><i style="width:14%"></i></div></div>
+      </div>
+    </div>
+  </div></div></div>
+
+  <!-- 5 BUDGET SETUP -->
+  <div class="col"><div class="cap">5 · <t k="cap5"></t><span><t k="cap5s"></t></span></div>
+  <div class="phone"><div class="scr"><div class="status"><span>9:41</span><span>●●● 100%</span></div>
+    <div class="body">
+      <div class="hrow"><h2><t k="mybudget"></t></h2><small>✕</small></div>
+      <div class="money"><small><t k="monthly"></t></small><div class="v"><m v="1500"></m></div><small><t k="currency"></t></small></div>
+      <div class="row2" style="flex-direction:column;align-items:stretch"><div style="display:flex;justify-content:space-between"><span><t k="warnat"></t></span><b>80%</b></div><div class="slider"></div><small style="color:var(--muted)"><t k="warnex"></t> <m v="1200"></m></small></div>
+      <div class="row2"><span><t k="notifs"></t></span><span class="tog"></span></div>
+      <div class="row2"><span><t k="startday"></t></span><b>1</b></div>
+      <div class="row2"><span><t k="catbudget"></t></span><span class="pro">PREMIUM</span></div>
+      <div style="flex:1"></div>
+      <div class="btn"><t k="savebud"></t></div>
+    </div>
+  </div></div></div>
+
+  <!-- 6 PREMIUM -->
+  <div class="col"><div class="cap">6 · <t k="cap6"></t><span><t k="cap6s"></t></span></div>
+  <div class="phone"><div class="scr"><div class="status"><span>9:41</span><span>●●● 100%</span></div>
+    <div class="body">
+      <div class="ph"><div style="font-size:26px">✦</div><h3>ScanBudget Premium</h3><p><t k="p_sub"></t></p></div>
+      <div class="feat">
+        <div><t k="f1"></t></div><div><t k="f2"></t></div><div><t k="f3"></t></div>
+        <div><t k="f4"></t></div><div><t k="f5"></t></div><div><t k="f6"></t></div>
+      </div>
+      <div class="price"><div><t k="pm"></t><b><m v="2.99"></m></b></div><div class="on"><t k="py"></t><b><m v="24.99"></m></b><small style="color:#7c3aed;font-weight:700">−30%</small></div></div>
+      <div class="btn" style="background:linear-gradient(90deg,#7c3aed,#3b5bdb)"><t k="trial"></t></div>
+      <div class="free"><t k="freekeep"></t></div>
+    </div>
+  </div></div></div>
+</div>
+
+<div class="note">
+  <h3>Notes for the owner (mockup v1)</h3>
+  <ul>
+    <li><b>Free:</b> scan (read on the phone, Latin alphabets), 1 monthly budget, warning at 80% (setting), categories, history. Data only on the phone.</li>
+    <li><b>Premium (example price 2.99 / month or 24.99 / year):</b> budget per category, charts, cloud backup + several phones, Excel / PDF export, shared family budget, better reading (online).</li>
+    <li>The total found is <b>always shown before saving</b> and can be corrected with one tap (receipts differ a lot).</li>
+    <li>Currency = chosen by the user (€ shown here). Amounts follow the language's number format (1,240.50 / 1.240,50 / 1 240,50).</li>
+    <li>Questions: the app name? colours (blue / violet here)? the 8 categories OK? 7-day free trial OK?</li>
+  </ul>
+</div>
+
+<script>
+// texts of the 3 languages; <t k="key"> = a text, <m v="123.4"> = an amount in euros, <d> = a date
+const T = {
+  en: { cap1:'Home · near the budget', cap1s:'The month at a glance: spent / budget, warning in orange from 80%', hello:'Hello Maria', month:'December 2026', spent:'Spent this month', of:'of', left:'Left', days:'18 days to go', near:'You have used 83% of your budget', bycat:'By category', recent:'Recent', today:'Today', yest:'Yesterday', scan:'Scan receipt',
+        c_food:'Groceries', c_trans:'Transport', c_home:'Home', c_fun:'Leisure', c_health:'Health', c_shop:'Shopping', c_bills:'Bills', c_other:'Other',
+        cap2:'Scan', cap2s:'The camera finds the receipt and reads the TOTAL line', hold:'Hold the receipt inside the frame', foundt:'Total found', gallery:'Gallery',
+        cap3:'Confirm + category', cap3s:'One tap on a category, then Save = one expense', newexp:'New expense', totalf:'Total found on the receipt', tapfix:'Tap to correct', store:'Store', date:'Date', choose:'Choose a category', save:'Save expense',
+        cap4:'Over the budget', cap4s:'Phone notification + the home screen in red', n_title:'Budget exceeded', n_text:'You are 85.00 € over your December budget.', over:'Over by', exceeded:'You have exceeded your monthly budget',
+        cap5:'My budget', cap5s:'Amount per month, when to warn, notifications', mybudget:'My budget', monthly:'Monthly budget', currency:'Euro (€) · change', warnat:'Warn me at', warnex:'You will be warned at', notifs:'Notifications', startday:'Month starts on day', catbudget:'Budget per category', savebud:'Save budget',
+        cap6:'Premium', cap6s:'The paid options, monthly or yearly, 7 days free', p_sub:'Take full control of your money', f1:'A budget for each category', f2:'Monthly charts and comparisons', f3:'Cloud backup + all your phones', f4:'Export to Excel and PDF', f5:'Shared family budget', f6:'Better reading of difficult receipts', pm:'Monthly', py:'Yearly', trial:'Start 7 days free', freekeep:'The free version stays free, forever' },
+  es: { cap1:'Inicio · cerca del presupuesto', cap1s:'El mes de un vistazo: gastado / presupuesto, aviso naranja desde el 80%', hello:'Hola María', month:'Diciembre 2026', spent:'Gastado este mes', of:'de', left:'Quedan', days:'faltan 18 días', near:'Has usado el 83% de tu presupuesto', bycat:'Por categoría', recent:'Recientes', today:'Hoy', yest:'Ayer', scan:'Escanear ticket',
+        c_food:'Supermercado', c_trans:'Transporte', c_home:'Hogar', c_fun:'Ocio', c_health:'Salud', c_shop:'Compras', c_bills:'Facturas', c_other:'Otros',
+        cap2:'Escanear', cap2s:'La cámara encuentra el ticket y lee la línea TOTAL', hold:'Coloca el ticket dentro del marco', foundt:'Total encontrado', gallery:'Galería',
+        cap3:'Confirmar + categoría', cap3s:'Un toque en una categoría y Guardar = un gasto', newexp:'Nuevo gasto', totalf:'Total encontrado en el ticket', tapfix:'Toca para corregir', store:'Tienda', date:'Fecha', choose:'Elige una categoría', save:'Guardar gasto',
+        cap4:'Presupuesto superado', cap4s:'Notificación en el móvil + inicio en rojo', n_title:'Presupuesto superado', n_text:'Has superado en 85,00 € tu presupuesto de diciembre.', over:'Superado en', exceeded:'Has superado tu presupuesto mensual',
+        cap5:'Mi presupuesto', cap5s:'Importe al mes, cuándo avisar, notificaciones', mybudget:'Mi presupuesto', monthly:'Presupuesto mensual', currency:'Euro (€) · cambiar', warnat:'Avísame al', warnex:'Te avisaremos al llegar a', notifs:'Notificaciones', startday:'El mes empieza el día', catbudget:'Presupuesto por categoría', savebud:'Guardar presupuesto',
+        cap6:'Premium', cap6s:'Las opciones de pago, mensual o anual, 7 días gratis', p_sub:'Controla tu dinero al 100%', f1:'Un presupuesto por categoría', f2:'Gráficos y comparaciones mensuales', f3:'Copia en la nube + todos tus móviles', f4:'Exportar a Excel y PDF', f5:'Presupuesto familiar compartido', f6:'Mejor lectura de tickets difíciles', pm:'Mensual', py:'Anual', trial:'Empieza 7 días gratis', freekeep:'La versión gratuita sigue gratis, siempre' },
+  fr: { cap1:'Accueil · proche du budget', cap1s:'Le mois en un coup d\'œil : dépensé / budget, alerte orange dès 80 %', hello:'Bonjour Maria', month:'Décembre 2026', spent:'Dépensé ce mois-ci', of:'sur', left:'Reste', days:'encore 18 jours', near:'Vous avez utilisé 83 % de votre budget', bycat:'Par catégorie', recent:'Récents', today:'Aujourd\'hui', yest:'Hier', scan:'Scanner un ticket',
+        c_food:'Courses', c_trans:'Transport', c_home:'Maison', c_fun:'Loisirs', c_health:'Santé', c_shop:'Shopping', c_bills:'Factures', c_other:'Autres',
+        cap2:'Scanner', cap2s:'La caméra trouve le ticket et lit la ligne TOTAL', hold:'Placez le ticket dans le cadre', foundt:'Total trouvé', gallery:'Galerie',
+        cap3:'Confirmer + catégorie', cap3s:'Un appui sur une catégorie, puis Enregistrer = une dépense', newexp:'Nouvelle dépense', totalf:'Total trouvé sur le ticket', tapfix:'Appuyez pour corriger', store:'Magasin', date:'Date', choose:'Choisissez une catégorie', save:'Enregistrer',
+        cap4:'Budget dépassé', cap4s:'Notification sur le téléphone + accueil en rouge', n_title:'Budget dépassé', n_text:'Vous avez dépassé votre budget de décembre de 85,00 €.', over:'Dépassé de', exceeded:'Vous avez dépassé votre budget mensuel',
+        cap5:'Mon budget', cap5s:'Montant par mois, quand alerter, notifications', mybudget:'Mon budget', monthly:'Budget mensuel', currency:'Euro (€) · changer', warnat:'M\'alerter à', warnex:'Vous serez alerté à', notifs:'Notifications', startday:'Le mois commence le', catbudget:'Budget par catégorie', savebud:'Enregistrer le budget',
+        cap6:'Premium', cap6s:'Les options payantes, au mois ou à l\'année, 7 jours offerts', p_sub:'Maîtrisez totalement votre argent', f1:'Un budget pour chaque catégorie', f2:'Graphiques et comparaisons mensuels', f3:'Sauvegarde cloud + tous vos téléphones', f4:'Export Excel et PDF', f5:'Budget familial partagé', f6:'Meilleure lecture des tickets difficiles', pm:'Mensuel', py:'Annuel', trial:'Essai gratuit de 7 jours', freekeep:'La version gratuite reste gratuite, pour toujours' },
+};
+const LOC = { en:'en-GB', es:'es-ES', fr:'fr-FR' };
+function setLang(l) {
+  document.documentElement.lang = l;
+  document.querySelectorAll('t').forEach((e) => { e.textContent = T[l][e.getAttribute('k')] ?? '?'; });
+  const f = new Intl.NumberFormat(LOC[l], { style:'currency', currency:'EUR', minimumFractionDigits:2 });
+  document.querySelectorAll('m').forEach((e) => { e.textContent = f.format(Number(e.getAttribute('v'))); });
+  document.querySelectorAll('d').forEach((e) => { e.textContent = new Date(2026, 11, 13).toLocaleDateString(LOC[l], { day:'numeric', month:'short', year:'numeric' }); });
+  document.querySelectorAll('.langs button').forEach((b) => b.classList.toggle('on', b.dataset.l === l));
+}
+document.querySelectorAll('.langs button').forEach((b) => b.onclick = () => setLang(b.dataset.l));
+setLang('en');
+</script>
+</body>
+</html>

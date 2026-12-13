@@ -1,0 +1,7 @@
+# never in git: built apps and the future store signing keys (secrets)
+*.apk
+*.aab
+*.jks
+*.keystore
+key.properties
+.env
