@@ -65,59 +65,70 @@ class _ExpenseFormState extends State<ExpenseFormScreen> {
     final fromScan = widget.existing == null && widget.photo != null;
     final unsure = fromScan && (r?.total == null || !r!.sure);
     final hint = !fromScan ? null : widget.readError != null ? tr('readError') : r?.total == null ? tr('noTotal') : r!.sure ? tr('totalFound') : tr('totalCheck');
+    // mockup v3: compact (amount on one line, store + date side by side, small category tiles) and the Save button
+    // FIXED at the bottom (owner: "the save need a scroll"). C# comparison: a docked panel under a scrolling panel.
+    final dense = InputDecoration(isDense: true, contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(11)));
+    final orange = OutlineInputBorder(borderRadius: BorderRadius.circular(11), borderSide: const BorderSide(color: Color(0xFFEA8A00), width: 2));
     return Scaffold(
-      appBar: AppBar(title: Text(widget.existing == null ? tr('newExpense') : tr('edit'))),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
-        Section(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          if (hint != null) Row(children: [
-            Icon(unsure ? Icons.warning_amber_rounded : Icons.check_circle, size: 18, color: unsure ? const Color(0xFFEA8A00) : const Color(0xFF16A34A)),
-            const SizedBox(width: 6),
-            Expanded(child: Text(hint, style: TextStyle(fontSize: 13, color: unsure ? const Color(0xFFB45309) : const Color(0xFF15803D), fontWeight: FontWeight.w600))),
+      appBar: AppBar(title: Text(widget.existing == null ? tr('newExpense') : tr('edit')), toolbarHeight: 48),
+      bottomNavigationBar: SafeArea(child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
+        decoration: const BoxDecoration(color: Colors.white, boxShadow: [BoxShadow(color: Color(0x14141B2D), blurRadius: 14, offset: Offset(0, -4))]),
+        child: FilledButton.icon(onPressed: _save, icon: const Icon(Icons.check),
+            label: Text(tr('save'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
+      )),
+      body: ListView(padding: const EdgeInsets.fromLTRB(14, 0, 14, 14), children: [
+        // 1. the amount, one line: hint + "What the phone read" above, the big amount box under
+        if (hint != null) Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: Row(children: [
+            Icon(unsure ? Icons.warning_amber_rounded : Icons.check_circle, size: 16, color: unsure ? const Color(0xFFEA8A00) : const Color(0xFF16A34A)),
+            const SizedBox(width: 5),
+            Expanded(child: Text(hint, maxLines: 2, style: TextStyle(fontSize: 12.5, color: unsure ? const Color(0xFFB45309) : const Color(0xFF15803D), fontWeight: FontWeight.w600))),
+            if (fromScan) TextButton(
+              style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 6)),
+              onPressed: _showRead, child: Text(tr('seeRead'), style: const TextStyle(fontSize: 12)),
+            ),
           ]),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _amount,
-            autofocus: widget.existing == null && (r?.total == null),
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w800),
-            decoration: InputDecoration(
-              suffixText: s.currency, hintText: '0,00',
-              helperText: tr('tapFix'), helperStyle: const TextStyle(fontSize: 11.5),
-              enabledBorder: unsure ? OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFEA8A00), width: 2)) : null,
-            ),
-          ),
-          if (fromScan) Align(
-            alignment: Alignment.centerRight,
-            child: TextButton.icon(onPressed: _showRead, icon: const Icon(Icons.text_snippet_outlined, size: 18), label: Text(tr('seeRead'))),
-          ),
-        ])),
-        const SizedBox(height: 12),
-        Section(child: Column(children: [
-          TextField(controller: _store, decoration: InputDecoration(labelText: tr('store'), prefixIcon: const Icon(Icons.storefront_outlined))),
-          const SizedBox(height: 10),
-          InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: _pickDate,
-            child: InputDecorator(
-              decoration: InputDecoration(labelText: tr('date'), prefixIcon: const Icon(Icons.event_outlined)),
-              child: Text(DateFormat.yMMMd(localeOf[lang]).format(_date)),
-            ),
-          ),
-          const SizedBox(height: 10),
-          TextField(controller: _note, decoration: InputDecoration(labelText: tr('note'), prefixIcon: const Icon(Icons.notes_outlined))),
-        ])),
-        const SizedBox(height: 12),
-        Section(
-          title: tr('chooseCat'),
-          child: GridView.count(
-            crossAxisCount: 4, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
-            mainAxisSpacing: 8, crossAxisSpacing: 8, childAspectRatio: .9,
-            children: [for (final c in s.categories) _catTile(s, c)],
+        ),
+        TextField(
+          controller: _amount,
+          autofocus: widget.existing == null && (r?.total == null),
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800),
+          decoration: dense.copyWith(
+            suffixText: s.currency, hintText: '0,00',
+            enabledBorder: unsure ? orange : null,
           ),
         ),
-        const SizedBox(height: 16),
-        FilledButton.icon(onPressed: _save, icon: const Icon(Icons.check), label: Text(tr('save'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
+        const SizedBox(height: 8),
+        // 2. store + date side by side, note under
+        Row(children: [
+          Expanded(flex: 3, child: TextField(controller: _store, decoration: dense.copyWith(labelText: tr('store')))),
+          const SizedBox(width: 8),
+          Expanded(flex: 2, child: InkWell(
+            borderRadius: BorderRadius.circular(11),
+            onTap: _pickDate,
+            child: InputDecorator(
+              decoration: dense.copyWith(labelText: tr('date')),
+              child: Text(DateFormat.yMMMd(localeOf[lang]).format(_date), maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+          )),
+        ]),
+        const SizedBox(height: 8),
+        TextField(controller: _note, decoration: dense.copyWith(labelText: tr('note'))),
+        // 3. the categories in the user's order, small tiles
+        Padding(
+          padding: const EdgeInsets.fromLTRB(2, 12, 2, 6),
+          child: Text(tr('chooseCat').toUpperCase(), style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Color(0xFF6B7487), letterSpacing: .6)),
+        ),
+        GridView.count(
+          crossAxisCount: 4, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
+          mainAxisSpacing: 6, crossAxisSpacing: 6, childAspectRatio: 1.15,
+          children: [for (final c in s.categories) _catTile(s, c)],
+        ),
       ]),
     );
   }
@@ -125,18 +136,19 @@ class _ExpenseFormState extends State<ExpenseFormScreen> {
   Widget _catTile(AppState s, Category c) {
     final on = _cat == c.id;
     return InkWell(
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(11),
       onTap: () => setState(() => _cat = c.id),
       child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 2),
         decoration: BoxDecoration(
-          color: on ? Color(c.color).withValues(alpha: .12) : const Color(0xFFF7F8FB),
-          borderRadius: BorderRadius.circular(12),
+          color: on ? Color(c.color).withValues(alpha: .12) : Colors.white,
+          borderRadius: BorderRadius.circular(11),
           border: Border.all(color: on ? Color(c.color) : Colors.transparent, width: 2),
         ),
         child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          CatIcon(c, size: 34),
-          const SizedBox(height: 4),
-          Text(s.catName(c), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, fontWeight: on ? FontWeight.w700 : FontWeight.w500)),
+          Text(c.icon, style: TextStyle(fontSize: 19, color: Color(c.color), fontWeight: FontWeight.w800)),
+          const SizedBox(height: 2),
+          Text(s.catName(c), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, fontWeight: on ? FontWeight.w700 : FontWeight.w500)),
         ]),
       ),
     );

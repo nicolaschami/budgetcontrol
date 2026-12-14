@@ -1,6 +1,7 @@
 // HOME (mockup v2 screen 1 / 4): the budget of the month (spent / budget, bar, left, days to go), the warning when
 // near or over, the spending by category, the recent expenses, and the big "Scan receipt" button.
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 import '../data/app_state.dart';
 import '../l10n/strings.dart';
@@ -80,29 +81,43 @@ class HomeScreen extends StatelessWidget {
     final pct = s.usedPct;
     final color = levelColor(pct, s.warnPct);
     final left = s.budgetCents - s.spentCents;
+    final from = DateFormat.MMMd(localeOf[lang]).format(s.period().$1);
     return Section(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(tr('spent'), style: const TextStyle(color: Color(0xFF6B7487))),
-      const SizedBox(height: 2),
-      Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-        Text(s.money(s.spentCents), style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: pct >= 100 ? color : null)),
-        const SizedBox(width: 6),
-        Padding(padding: const EdgeInsets.only(bottom: 5),
-            child: Text('${tr('of')} ${s.money(s.budgetCents, decimals: false)}', style: const TextStyle(color: Color(0xFF6B7487)))),
+      // mockup v3: spent from the start of the budget month to today + the % of the budget in a ring
+      Row(children: [
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(tr('spentFrom', {'d': from}), style: const TextStyle(color: Color(0xFF6B7487), fontSize: 13)),
+          FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
+              child: Text(s.money(s.spentCents), style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: pct >= 100 ? color : null))),
+          Text(tr('budgetOf', {'b': s.money(s.budgetCents, decimals: false)}), style: const TextStyle(color: Color(0xFF6B7487), fontSize: 13)),
+        ])),
+        const SizedBox(width: 12),
+        SizedBox(width: 76, height: 76, child: Stack(alignment: Alignment.center, children: [
+          SizedBox(width: 76, height: 76, child: CircularProgressIndicator(
+            value: (pct / 100).clamp(0, 1), strokeWidth: 8, color: color, backgroundColor: const Color(0xFFE8ECF4), strokeCap: StrokeCap.round)),
+          Column(mainAxisSize: MainAxisSize.min, children: [
+            Text('${pct.floor()}%', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: color)),
+            Text(tr('ofBudget'), style: const TextStyle(fontSize: 9, color: Color(0xFF6B7487))),
+          ]),
+        ])),
       ]),
       const SizedBox(height: 10),
       ClipRRect(
         borderRadius: BorderRadius.circular(8),
-        child: LinearProgressIndicator(value: (pct / 100).clamp(0, 1), minHeight: 12, color: color, backgroundColor: const Color(0xFFE8ECF4)),
+        child: LinearProgressIndicator(value: (pct / 100).clamp(0, 1), minHeight: 8, color: color, backgroundColor: const Color(0xFFE8ECF4)),
       ),
       const SizedBox(height: 8),
+      // both texts may shrink (long amounts, Spanish / French) instead of overflowing
       Row(children: [
-        Text(left >= 0 ? '${tr('left')} ${s.money(left)}' : '${tr('overBy')} ${s.money(-left)}',
-            style: TextStyle(fontWeight: FontWeight.w600, color: left >= 0 ? null : color)),
-        const Spacer(),
-        Text(tr('daysLeft', {'n': s.daysLeft}), style: const TextStyle(color: Color(0xFF6B7487), fontSize: 13)),
+        Flexible(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(
+            left >= 0 ? '${tr('left')} ${s.money(left)}' : '${tr('overBy')} ${s.money(-left)}',
+            style: TextStyle(fontWeight: FontWeight.w600, color: left >= 0 ? null : color)))),
+        const SizedBox(width: 10),
+        Flexible(child: Align(alignment: Alignment.centerRight, child: FittedBox(fit: BoxFit.scaleDown, child: Text(
+            tr('daysLeft', {'n': s.daysLeft}), style: const TextStyle(color: Color(0xFF6B7487), fontSize: 13))))),
       ]),
       if (pct >= s.warnPct) Container(
-        margin: const EdgeInsets.only(top: 12),
+        margin: const EdgeInsets.only(top: 10),
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(color: color.withValues(alpha: .1), borderRadius: BorderRadius.circular(10)),
         child: Row(children: [
@@ -115,11 +130,11 @@ class HomeScreen extends StatelessWidget {
     ]));
   }
 
+  // each category: amount + its % of the BUDGET (owner 2026-12-15), the bar = the same %
   Widget _byCategory(AppState s) {
     final rows = s.byCategory();
-    final max = rows.isEmpty ? 1 : rows.first.$2;
     return Section(
-      title: tr('byCat'),
+      title: s.budgetCents > 0 ? tr('byCatPct') : tr('byCatPctSpent'),
       child: Column(children: [
         for (final (c, cents) in rows) Padding(
           padding: const EdgeInsets.symmetric(vertical: 5),
@@ -133,8 +148,10 @@ class HomeScreen extends StatelessWidget {
               ]),
               const SizedBox(height: 4),
               ClipRRect(borderRadius: BorderRadius.circular(4),
-                  child: LinearProgressIndicator(value: cents / max, minHeight: 6, color: Color(c.color), backgroundColor: const Color(0xFFEEF1F6))),
+                  child: LinearProgressIndicator(value: (s.pctOf(cents) / 100).clamp(0, 1), minHeight: 6, color: Color(c.color), backgroundColor: const Color(0xFFEEF1F6))),
             ])),
+            SizedBox(width: 46, child: Text('${s.pctOf(cents)}%', textAlign: TextAlign.right,
+                style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: Color(0xFF3B5BDB)))),
           ]),
         ),
       ]),

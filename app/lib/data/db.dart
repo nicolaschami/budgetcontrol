@@ -1,6 +1,7 @@
 // The app's own database ON THE PHONE (owner 2026-12-13: "I prefer on his phone"): one SQLite file in the app's
 // private folder, nobody else can read it. 2 tables:
-//   categories (id, code, name, icon, color, builtin)   builtin ones have a code (c_food...) translated on screen
+//   categories (id, code, name, icon, color, sort)  built-in ones have a code (c_food...) translated on screen unless the
+//                                                   user renamed them (name not empty); sort = the user's order (v3)
 //   expenses   (id, amount, store, date, category_id, photo, note, created)
 // Amounts are stored in CENTS (integer): no rounding problems (1240.50 -> 124050).
 // C# comparison: SQLite = a small local .mdf; this class = the DAL with parameterized commands (the ? marks).
@@ -10,12 +11,12 @@ import 'package:sqflite/sqflite.dart';
 class Category {
   final int id;
   final String? code; // c_food... for the 8 built-in categories, null for the user's own
-  final String name; // the user's name (own categories)
+  final String name; // the user's name (own categories, or a renamed built-in one); '' = the translated built-in name
   final String icon; // an emoji
   final int color; // ARGB
   const Category({required this.id, this.code, required this.name, required this.icon, required this.color});
   bool get builtin => code != null;
-  Map<String, Object?> toMap() => {'id': id, 'code': code, 'name': name, 'icon': icon, 'color': color};
+  bool get isOther => code == 'c_other'; // "Other" is always kept: removed categories' expenses go there
   static Category fromMap(Map<String, Object?> m) => Category(
       id: m['id'] as int, code: m['code'] as String?, name: (m['name'] as String?) ?? '', icon: m['icon'] as String, color: m['color'] as int);
 }
@@ -52,9 +53,13 @@ class Db {
 
   static Future<Database> get _conn async => _db ??= await openDatabase(
         p.join(await getDatabasesPath(), 'budgetcontrole.db'),
-        version: 1,
+        version: 2,
+        // version 2 (mockup v3): column sort = the user's order of the categories
+        onUpgrade: (db, from, to) async {
+          if (from < 2) await db.execute('ALTER TABLE categories ADD COLUMN sort INTEGER');
+        },
         onCreate: (db, v) async {
-          await db.execute('CREATE TABLE categories (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, name TEXT, icon TEXT NOT NULL, color INTEGER NOT NULL)');
+          await db.execute('CREATE TABLE categories (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, name TEXT, icon TEXT NOT NULL, color INTEGER NOT NULL, sort INTEGER)');
           await db.execute('CREATE TABLE expenses (id INTEGER PRIMARY KEY AUTOINCREMENT, amount INTEGER NOT NULL, store TEXT, '
               'date INTEGER NOT NULL, category_id INTEGER NOT NULL, photo TEXT, note TEXT, created INTEGER)');
           await db.execute('CREATE INDEX ix_expenses_date ON expenses(date)');
@@ -64,19 +69,54 @@ class Db {
         },
       );
 
+  /// in the user's order (a category without sort yet keeps its creation place)
   static Future<List<Category>> categories() async =>
-      (await (await _conn).query('categories', orderBy: 'id')).map(Category.fromMap).toList();
+      (await (await _conn).query('categories', orderBy: 'COALESCE(sort, id), id')).map(Category.fromMap).toList();
 
-  static Future<int> addCategory(String name, String icon, int color) async =>
-      (await _conn).insert('categories', {'code': null, 'name': name, 'icon': icon, 'color': color});
+  /// a new category goes at the end of the list
+  static Future<int> addCategory(String name, String icon, int color) async {
+    final db = await _conn;
+    final last = (await db.rawQuery('SELECT MAX(COALESCE(sort, id)) AS m FROM categories')).first['m'] as int? ?? 0;
+    return db.insert('categories', {'code': null, 'name': name, 'icon': icon, 'color': color, 'sort': last + 1});
+  }
 
-  /// an own category is deleted; its expenses move to "Other" (one transaction)
-  static Future<void> deleteCategory(int id) async {
+  /// rename / new icon / new colour (built-in ones too: a name '' = back to the translated name)
+  static Future<void> updateCategory(int id, String name, String icon, int color) async =>
+      (await _conn).update('categories', {'name': name, 'icon': icon, 'color': color}, where: 'id = ?', whereArgs: [id]);
+
+  /// the new order after a drag (ids in the order seen on screen), one transaction
+  static Future<void> reorderCategories(List<int> ids) async {
     final db = await _conn;
     await db.transaction((tx) async {
+      for (var i = 0; i < ids.length; i++) {
+        await tx.update('categories', {'sort': i + 1}, where: 'id = ?', whereArgs: [ids[i]]);
+      }
+    });
+  }
+
+  /// removes a category (built-in ones too, never "Other"); its expenses move to "Other" (one transaction).
+  /// Returns what Undo needs: the category row + the ids of the moved expenses.
+  static Future<(Map<String, Object?>, List<int>)> deleteCategory(int id) async {
+    final db = await _conn;
+    return db.transaction((tx) async {
+      final row = (await tx.query('categories', where: 'id = ?', whereArgs: [id])).first;
+      if (row['code'] == 'c_other') throw StateError('"Other" is always kept');
       final other = (await tx.query('categories', columns: ['id'], where: 'code = ?', whereArgs: ['c_other'])).first['id'];
+      final moved = [for (final e in await tx.query('expenses', columns: ['id'], where: 'category_id = ?', whereArgs: [id])) e['id'] as int];
       await tx.update('expenses', {'category_id': other}, where: 'category_id = ?', whereArgs: [id]);
-      await tx.delete('categories', where: 'id = ? AND code IS NULL', whereArgs: [id]);
+      await tx.delete('categories', where: 'id = ?', whereArgs: [id]);
+      return (row, moved);
+    });
+  }
+
+  /// Undo of deleteCategory: the category comes back with the same id and its expenses go back to it
+  static Future<void> undoDeleteCategory(Map<String, Object?> row, List<int> moved) async {
+    final db = await _conn;
+    await db.transaction((tx) async {
+      await tx.insert('categories', row);
+      for (final e in moved) {
+        await tx.update('expenses', {'category_id': row['id']}, where: 'id = ?', whereArgs: [e]);
+      }
     });
   }
 

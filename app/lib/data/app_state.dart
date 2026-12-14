@@ -73,8 +73,21 @@ class AppState extends ChangeNotifier {
     return list;
   }
 
+  /// new order after a drag: shown at once, then saved
+  Future<void> setCategoryOrder(List<Category> list) async {
+    categories = list;
+    notifyListeners();
+    await Db.reorderCategories([for (final c in list) c.id]);
+  }
+
   Category categoryOf(int id) => categories.firstWhere((c) => c.id == id, orElse: () => categories.last);
-  String catName(Category c) => c.builtin ? l10n.tr(c.code!) : c.name;
+  String catName(Category c) => c.name.isNotEmpty || !c.builtin ? c.name : l10n.tr(c.code!);
+
+  /// % of the BUDGET (owner 2026-12-15); no budget yet -> % of what was spent this month
+  int pctOf(int cents) {
+    final base = budgetCents > 0 ? budgetCents : spentCents;
+    return base == 0 ? 0 : (cents * 100 / base).round();
+  }
 
   // ---- money text: 1240.5 -> "1.240,50 €" (es/fr) or "€1,240.50" (en)
   String money(int cents, {bool decimals = true}) => NumberFormat.currency(
