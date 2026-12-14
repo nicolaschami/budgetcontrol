@@ -170,13 +170,14 @@ class HomeScreen extends StatelessWidget {
       ])),
     );
     ReceiptResult? result;
+    String? error;
     try {
       result = await readReceipt((await Photos.file(photo)).path);
-    } catch (_) {
-      result = null; // reading failed: the user types the amount
+    } catch (e) {
+      error = '$e'; // reading failed: the user types the amount (the error is shown in "What the phone read")
     }
     if (!context.mounted) return;
     Navigator.pop(context); // the "Reading" box
-    _open(context, ExpenseFormScreen(scan: result ?? ReceiptResult(), photo: photo, readFailed: result == null));
+    _open(context, ExpenseFormScreen(scan: result ?? const ReceiptResult(), photo: photo, readError: error));
   }
 }

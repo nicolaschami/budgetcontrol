@@ -5,3 +5,6 @@
 *.keystore
 key.properties
 .env
+
+# real receipts of the owner (card digits): never in git
+test-receipts/

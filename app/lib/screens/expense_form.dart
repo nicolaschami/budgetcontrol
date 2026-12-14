@@ -1,6 +1,7 @@
 // NEW / EDIT EXPENSE (mockup v2 screen 3): the total read from the receipt (editable, "check the amount" when the
 // reader was not sure), store, date, note, and the category grid. The user only has to tap a category + Save.
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:intl/intl.dart';
 
 import '../data/app_state.dart';
@@ -14,8 +15,8 @@ class ExpenseFormScreen extends StatefulWidget {
   final Expense? existing; // edit
   final ReceiptResult? scan; // new from a receipt
   final String? photo; // the receipt photo just taken
-  final bool readFailed;
-  const ExpenseFormScreen({super.key, this.existing, this.scan, this.photo, this.readFailed = false});
+  final String? readError; // the reader failed (shown in "What the phone read")
+  const ExpenseFormScreen({super.key, this.existing, this.scan, this.photo, this.readError});
 
   @override
   State<ExpenseFormScreen> createState() => _ExpenseFormState();
@@ -63,7 +64,7 @@ class _ExpenseFormState extends State<ExpenseFormScreen> {
     final r = widget.scan;
     final fromScan = widget.existing == null && widget.photo != null;
     final unsure = fromScan && (r?.total == null || !r!.sure);
-    final hint = !fromScan ? null : widget.readFailed ? tr('readError') : r?.total == null ? tr('noTotal') : r!.sure ? tr('totalFound') : tr('totalCheck');
+    final hint = !fromScan ? null : widget.readError != null ? tr('readError') : r?.total == null ? tr('noTotal') : r!.sure ? tr('totalFound') : tr('totalCheck');
     return Scaffold(
       appBar: AppBar(title: Text(widget.existing == null ? tr('newExpense') : tr('edit'))),
       body: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
@@ -85,6 +86,10 @@ class _ExpenseFormState extends State<ExpenseFormScreen> {
               helperText: tr('tapFix'), helperStyle: const TextStyle(fontSize: 11.5),
               enabledBorder: unsure ? OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFEA8A00), width: 2)) : null,
             ),
+          ),
+          if (fromScan) Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(onPressed: _showRead, icon: const Icon(Icons.text_snippet_outlined, size: 18), label: Text(tr('seeRead'))),
           ),
         ])),
         const SizedBox(height: 12),
@@ -134,6 +139,41 @@ class _ExpenseFormState extends State<ExpenseFormScreen> {
           Text(s.catName(c), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, fontWeight: on ? FontWeight.w700 : FontWeight.w500)),
         ]),
       ),
+    );
+  }
+
+  /// the exact text the phone found on the photo, row by row (to understand a wrong total) + Copy to send it
+  void _showRead() {
+    final rows = widget.scan?.rows ?? const <String>[];
+    final text = widget.readError ?? (rows.isEmpty ? tr('nothingRead') : rows.join('\n'));
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(child: SizedBox(
+        height: MediaQuery.of(sheet).size.height * .7,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), child: Text(tr('seeRead'), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700))),
+          Expanded(child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: SelectableText(text, style: const TextStyle(fontFamily: 'monospace', fontSize: 13, height: 1.4)),
+          )),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: FilledButton.icon(
+              icon: const Icon(Icons.copy),
+              label: Text(tr('copyText')),
+              onPressed: () async {
+                final msg = ScaffoldMessenger.of(context);
+                final nav = Navigator.of(sheet);
+                await Clipboard.setData(ClipboardData(text: text));
+                nav.pop();
+                msg.showSnackBar(SnackBar(content: Text(tr('copied'))));
+              },
+            ),
+          ),
+        ]),
+      )),
     );
   }
 

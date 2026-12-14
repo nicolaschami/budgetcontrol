@@ -3,40 +3,52 @@
 // The phone's text reader (ML Kit) gives us the receipt as lines of text, rebuilt as the real rows of the
 // paper (see services/ocr.dart). Receipts are all different ("TOTAL", "Grand total", "TOTAL A PAGAR",
 // "NET À PAYER"...), so the rules are:
-//   1. the amount on a row that has a TOTAL word (best words first), never on a "subtotal" / "tax" / "change" row
-//   2. nothing found -> the biggest amount of the receipt (marked "not sure", the screen asks to check it)
+//   1. the amount on a row that has a TOTAL word (or a payment word: card, tarjeta, carte...), never on a "subtotal" /
+//      "tax" / "change" row
+//   2. the REAL total is printed several times (TOTAL, card payment, "Importe", "3.30 EUR"): an amount seen on 2 rows
+//      or more beats one seen once (owner's Mercadona ticket 2026-12-14: the tax table also has a "TOTAL 3,02 0,28" row)
+//   3. no TOTAL / payment word -> the amount printed most often (then the biggest), marked "not sure"
+//      (owner: "not always total")
 // The user ALWAYS sees the amount before saving and can correct it with one tap.
 // Plain Dart, no phone needed: tested in test/receipt_parser_test.dart.
 // C# comparison: a static helper class with pure functions + its unit tests.
 
 class ReceiptResult {
   final double? total; // null = no amount at all on the receipt
-  final bool sure; // false = guessed (the biggest amount), the screen highlights "check the amount"
+  final bool sure; // false = guessed, the screen highlights "check the amount"
   final String? store;
   final DateTime? date;
-  const ReceiptResult({this.total, this.sure = false, this.store, this.date});
+  final List<String> rows; // what the phone read (screen "What the phone read", to fix the rules)
+  const ReceiptResult({this.total, this.sure = false, this.store, this.date, this.rows = const []});
 }
 
 // TOTAL words, best first (lower case, without accents). English / Spanish / French.
 const List<String> _totalWords = [
   'grand total', 'total ttc', 'total a pagar', 'total a payer', 'net a payer', 'importe total', 'total importe',
   'amount due', 'total due', 'balance due', 'total to pay', 'montant total', 'total eur', 'total',
-  'importe', 'montant', 'a pagar', 'a payer', 'to pay', 'amount',
+  'importe a pagar', 'total compra', 'total venta', 'suma', 'a cobrar', 'net a regler',
+  'importe', 'montant', 'a pagar', 'a payer', 'to pay', 'amount', 'balance', 'sum',
+  // payment rows: the amount paid by card = the total (cash rows are NOT used: cash given can be more)
+  'tarjeta', 'tarjeta bancaria', 'card', 'credit card', 'debit', 'carte', 'carte bancaire', 'cb', 'visa', 'mastercard',
+  'maestro', 'amex', 'pagado', 'paid', 'paye', 'cobrado',
 ];
 // rows that are NOT the total even if they contain "total" (subtotal, taxes, cash given, change...)
 const List<String> _notTotalWords = [
   'subtotal', 'sub total', 'sub-total', 'sous-total', 'sous total', 'base imponible', 'base', 'iva', 'tva', 'vat',
   'tax', 'impuesto', 'cambio', 'change', 'rendu', 'a rendre', 'efectivo', 'entregado', 'cash', 'especes',
-  'tendered', 'descuento', 'discount', 'remise', 'ahorro', 'saving', 'points', 'puntos', 'items', 'articulos', 'articles',
+  'tendered', 'descuento', 'discount', 'remise', 'ahorro', 'saving', 'points', 'puntos', 'items', 'articulos', 'articles', 'cuota', 'exchange', 'rate', 'cambio de divisa',
 ];
 
 // an amount always has 2 decimals on a receipt: 47.85 / 47,85 / 1,240.50 / 1.240,50 / 1 240,50
-final RegExp _amount = RegExp(r'(?<![\d.,])(\d{1,3}(?:[ .,]\d{3})+|\d+)[.,](\d{2})(?![\d])');
+// (not a percentage: "1.90%")
+final RegExp _amount = RegExp(r'(?<![\d.,])(\d{1,3}(?:[ .,]\d{3})+|\d+)[.,](\d{2})(?![\d])(?!\s?%)');
+// the reader sometimes takes a 0 for the letter O in big thin digits: "3,3O" -> "3,30"
+final RegExp _letterO = RegExp(r'(?<=\d[.,]\d?)[Oo]|(?<=\d)[Oo](?=[.,]\d)');
 
 /// all the amounts written on one row, in order
 List<double> amountsIn(String row) {
   final out = <double>[];
-  for (final m in _amount.allMatches(row)) {
+  for (final m in _amount.allMatches(row.replaceAll(_letterO, '0'))) {
     final whole = m.group(1)!.replaceAll(RegExp(r'[ .,]'), ''); // thousands separators away
     final v = double.tryParse('$whole.${m.group(2)}');
     if (v != null) out.add(v);
@@ -62,9 +74,18 @@ bool _hasWord(String plainRow, String word) =>
 /// the receipt's total (+ store + date) from its rows of text
 ReceiptResult parseReceipt(List<String> rows, {DateTime? today}) {
   final now = today ?? DateTime.now();
-  double? best;
-  int bestRank = 1 << 30;
 
+  // how many rows show each amount (the real total is usually printed 2-5 times)
+  final seen = <double, int>{};
+  for (final r in rows) {
+    for (final v in amountsIn(r).toSet()) {
+      seen[v] = (seen[v] ?? 0) + 1;
+    }
+  }
+  int times(double v) => seen[v] ?? 0;
+
+  // 1. candidates = amounts on a TOTAL / payment row
+  final candidates = <(double, int)>[]; // (amount, rank of its word)
   for (var i = 0; i < rows.length; i++) {
     final p = _plain(rows[i]);
     if (_notTotalWords.any((w) => _hasWord(p, w))) continue;
@@ -74,25 +95,41 @@ ReceiptResult parseReceipt(List<String> rows, {DateTime? today}) {
     var values = amountsIn(rows[i]);
     if (values.isEmpty && i + 1 < rows.length) values = amountsIn(rows[i + 1]);
     if (values.isEmpty) continue;
-    final v = values.last; // "TOTAL 3 items 47.85" -> the last amount of the row
-    // the best word wins; same word -> the bigger amount (a "TOTAL" line can appear twice)
-    if (rank < bestRank || (rank == bestRank && v > (best ?? 0))) {
-      best = v;
-      bestRank = rank;
-    }
+    candidates.add((values.last, rank)); // "TOTAL 3 items 47.85" -> the last amount of the row
+  }
+  if (candidates.isNotEmpty) {
+    // 2. seen on 2+ rows first, then the best word, then the bigger amount
+    candidates.sort((a, b) {
+      final ra = times(a.$1) >= 2 ? 0 : 1, rb = times(b.$1) >= 2 ? 0 : 1;
+      if (ra != rb) return ra - rb;
+      if (a.$2 != b.$2) return a.$2 - b.$2;
+      return b.$1.compareTo(a.$1);
+    });
+    return ReceiptResult(total: candidates.first.$1, sure: true, store: _store(rows), date: _date(rows, now), rows: rows);
   }
 
-  var sure = best != null;
-  if (best == null) {
-    // no TOTAL word: the biggest amount of the receipt (not sure: the screen asks to check it)
-    final all = rows.expand(amountsIn).toList();
-    if (all.isNotEmpty) best = all.reduce((a, b) => a > b ? a : b);
+  // 3. no TOTAL word: the amount printed most often, then the biggest (not on change / tax / foreign currency rows)
+  final usable = <double>[
+    for (final r in rows)
+      if (!_notTotalWords.any((w) => _hasWord(_plain(r), w))) ...amountsIn(r),
+  ];
+  double? best;
+  for (final v in usable) {
+    if (best == null || times(v) > times(best) || (times(v) == times(best) && v > best)) best = v;
   }
-  return ReceiptResult(total: best, sure: sure && best != null, store: _store(rows), date: _date(rows, now));
+  return ReceiptResult(total: best, sure: false, store: _store(rows), date: _date(rows, now), rows: rows);
 }
 
 // the store = the first row near the top with real letters (not a date, not a number, not "receipt")
+// A row with a company ending (S.A., S.L., SARL, Ltd...) wins: text showing through from the back of the paper can come
+// first (owner's Mercadona ticket: "LATIGID TEKCIT ANODACREM" = "MERCADONA TICKET DIGITAL" read backwards).
+final RegExp _company = RegExp(r'(^|[^a-z])(s\.?\s?a\.?|s\.?\s?l\.?|s\.?\s?a\.?\s?s\.?|sarl|sas|ltd|limited|inc|llc|gmbh|plc)\s*\.?\s*$');
+
 String? _store(List<String> rows) {
+  for (final r in rows.take(8)) {
+    final t = r.trim();
+    if (_company.hasMatch(_plain(t)) && RegExp(r'[A-Za-z]{3}').hasMatch(t)) return t.length > 40 ? t.substring(0, 40) : t;
+  }
   for (final r in rows.take(6)) {
     final t = r.trim();
     final letters = RegExp(r'[A-Za-zÀ-ÿ]').allMatches(t).length;

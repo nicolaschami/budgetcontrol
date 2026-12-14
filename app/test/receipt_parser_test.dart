@@ -102,4 +102,72 @@ void main() {
     expect(r.total, isNull);
     expect(r.sure, false);
   });
+
+  // ---- the owner's real Mercadona ticket (test-receipts/test.jpeg, 2026-12-14), as the phone reads it.
+  // Traps: the tax table has its own "TOTAL 3,02 0,28" row, a USD line (3.65), "1.90%", show-through text.
+  const mercadona = '''
+    LATIGID TEKCIT ANODACREM
+    MERCADONA, S.A.
+    A-46103834
+    CL JULIAN CAMARILLO, 15
+    28037 MADRID
+    14/12/2026 13:44 OP:1111111
+    FACTURA SIMPLIFICADA: 0000-000-000000
+    Descripción P. Unit Imp.(€)
+    1 FILETE MELVA OLIVA 1,90
+    1 HUMMUS CLASICO 1,05
+    1 PANECILLO SEMILLAS 0,35
+    TOTAL (€) @BIG
+    TARJETA BANCARIA 3,30
+    IVA BASE IMPONIBLE (€) CUOTA (€)
+    4% 0,34 0,01
+    10% 2,68 0,27
+    TOTAL 3,02 0,28
+    TARJ. BANCARIA: **** **** **** 0000
+    AUT: 000000 ARC: 00 AID: A0000000041010
+    Importe: 3,30 € Mastercard
+    TRANSACTION CURRENCY
+    USD 3.65
+    3.30 EUR
+    USD 1.00 = 0.904393 EUR
+    Service and exchange rate provided by
+    BANKINTER on 14.12.26
+    Includes 1.90% mark-up over wholesale rate
+  ''';
+  ReceiptResult merca(String big, {String total = 'TOTAL'}) =>
+      parseReceipt(rows(mercadona.replaceAll('@BIG', big).replaceAll('TOTAL (€)', '$total (€)')), today: DateTime(2026, 12, 14));
+
+  test('Mercadona: read cleanly', () {
+    final r = merca('3,30');
+    expect(r.total, 3.30);
+    expect(r.sure, true);
+    expect(r.store, 'MERCADONA, S.A.');
+    expect(r.date, DateTime(2026, 12, 14));
+  });
+
+  test('Mercadona: big total read as 3,3O (letter O)', () => expect(merca('3,3O').total, 3.30));
+
+  test('Mercadona: big total not read -> NOT the tax table 0,28', () {
+    final r = merca('');
+    expect(r.total, 3.30);
+    expect(r.sure, true);
+  });
+
+  test('Mercadona: the word TOTAL not read either', () => expect(merca('', total: 'T0TAI').total, 3.30));
+
+  test('no TOTAL word at all: the amount printed most often, not the biggest', () {
+    final r = parseReceipt(rows('''
+      PANADERIA LUZ
+      14/12/2026
+      PAN 1,20
+      CAFE 1,50
+      2,70
+      VISA **** 1234
+      2,70 EUR
+      USD 3.05
+    '''), today: DateTime(2026, 12, 14));
+    expect(r.total, 2.70);
+  });
+
+  test('percentages are not amounts', () => expect(amountsIn('Includes 1.90% mark-up'), isEmpty));
 }
