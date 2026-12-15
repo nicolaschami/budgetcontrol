@@ -126,6 +126,13 @@ class Db {
       .map(Expense.fromMap)
       .toList();
 
+  /// the date + the amount of EVERY expense (2 small columns only): the Report uses it to list the months
+  /// that have purchases, with their total. C# comparison: SELECT date, amount FROM expenses ORDER BY date DESC.
+  static Future<List<(DateTime, int)>> datesAndAmounts() async =>
+      (await (await _conn).query('expenses', columns: ['date', 'amount'], orderBy: 'date DESC'))
+          .map((m) => (DateTime.fromMillisecondsSinceEpoch(m['date'] as int), m['amount'] as int))
+          .toList();
+
   static Future<int> saveExpense(Expense e) async {
     final db = await _conn;
     if (e.id == null) return db.insert('expenses', {...e.toMap(), 'created': DateTime.now().millisecondsSinceEpoch});

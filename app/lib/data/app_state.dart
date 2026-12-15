@@ -62,15 +62,39 @@ class AppState extends ChangeNotifier {
   int get daysLeft => period().$2.difference(DateTime.now()).inDays + 1;
   double get usedPct => budgetCents == 0 ? 0 : spentCents * 100 / budgetCents;
 
-  /// spent per category id, biggest first
-  List<(Category, int)> byCategory() {
+  /// spent per category, biggest first: the current month (home) or any other month (Report)
+  List<(Category, int)> byCategory([List<Expense>? list]) {
     final sums = <int, int>{};
-    for (final e in month) {
+    for (final e in list ?? month) {
       sums[e.categoryId] = (sums[e.categoryId] ?? 0) + e.cents;
     }
-    final list = [for (final c in categories) if (sums[c.id] != null) (c, sums[c.id]!)];
-    list.sort((a, b) => b.$2.compareTo(a.$2));
-    return list;
+    final rows = [for (final c in categories) if (sums[c.id] != null) (c, sums[c.id]!)];
+    rows.sort((a, b) => b.$2.compareTo(a.$2));
+    return rows;
+  }
+
+  /// REPORT (mockup v5): the budget months that HAVE purchases, newest first:
+  /// (first day of the month, total spent, how many purchases). Everything is grouped here, in Dart,
+  /// because a "budget month" can start on day 20 and SQL would not know that rule.
+  Future<List<(DateTime, int, int)>> monthsWithPurchases() async {
+    final sums = <DateTime, int>{};
+    final counts = <DateTime, int>{};
+    for (final (date, cents) in await Db.datesAndAmounts()) {
+      final start = period(date).$1;
+      sums[start] = (sums[start] ?? 0) + cents;
+      counts[start] = (counts[start] ?? 0) + 1;
+    }
+    final keys = sums.keys.toList()..sort((a, b) => b.compareTo(a));
+    return [for (final k in keys) (k, sums[k]!, counts[k]!)];
+  }
+
+  /// "November 2026" (a budget month is named after the month it starts in)
+  String monthName(DateTime start) => DateFormat.yMMMM(l10n.localeOf[l10n.lang]).format(start);
+
+  /// "Nov 1 – Nov 30" (the last day of the period, not the first day of the next one)
+  String dayRange(DateTime from, DateTime to) {
+    final f = DateFormat.MMMd(l10n.localeOf[l10n.lang]);
+    return '${f.format(from)} – ${f.format(to.subtract(const Duration(days: 1)))}';
   }
 
   /// new order after a drag: shown at once, then saved

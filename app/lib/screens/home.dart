@@ -1,5 +1,6 @@
-// HOME (mockup v2 screen 1 / 4): the budget of the month (spent / budget, bar, left, days to go), the warning when
-// near or over, the spending by category, the recent expenses, and the big "Scan receipt" button.
+// HOME (mockup v5, the owner chose 1A on 2026-12-16): the budget of the month WRITTEN in the header with
+// "Already spent" / "Remaining", the "Add a purchase" card (scan, gallery, without receipt), the spending by
+// category, and only the LAST 4 purchases - everything else is on the Report screen (one month at a time).
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -12,8 +13,12 @@ import 'budget.dart';
 import 'expense_detail.dart';
 import 'expense_form.dart';
 import 'premium.dart';
+import 'report.dart';
 import 'settings.dart';
 import 'widgets.dart';
+
+/// how many purchases the home keeps (owner 2026-12-16: "keep the last 4, the rest in the report")
+const int homePurchases = 4;
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
@@ -25,134 +30,168 @@ class HomeScreen extends StatelessWidget {
       listenable: s,
       builder: (context, _) => Scaffold(
         appBar: AppBar(
-          title: const Text('BudgetControle', style: TextStyle(fontWeight: FontWeight.w800)),
+          titleSpacing: 16,
+          title: const Text('BudgetControle', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 19)),
           actions: [
-            IconButton(tooltip: tr('premium'), icon: const Icon(Icons.workspace_premium_outlined),
+            IconButton(tooltip: tr('report'), icon: const Icon(Icons.bar_chart_rounded), visualDensity: VisualDensity.compact,
+                onPressed: () => _openReport(context)),
+            IconButton(tooltip: tr('premium'), icon: const Icon(Icons.workspace_premium_outlined), visualDensity: VisualDensity.compact,
                 onPressed: () => _open(context, const PremiumScreen())),
-            IconButton(tooltip: tr('myBudget'), icon: const Icon(Icons.account_balance_wallet_outlined),
+            IconButton(tooltip: tr('myBudget'), icon: const Icon(Icons.account_balance_wallet_outlined), visualDensity: VisualDensity.compact,
                 onPressed: () => _open(context, const BudgetScreen())),
-            IconButton(tooltip: tr('settings'), icon: const Icon(Icons.settings_outlined),
+            IconButton(tooltip: tr('settings'), icon: const Icon(Icons.settings_outlined), visualDensity: VisualDensity.compact,
                 onPressed: () => _open(context, const SettingsScreen())),
           ],
         ),
         body: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 110), // bottom room: the Scan button never hides a row
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
           children: [
             _budgetCard(context, s),
             const SizedBox(height: 14),
+            _scanCard(context, s),
+            const SizedBox(height: 14),
             if (s.month.isNotEmpty) ...[
-              _byCategory(s),
-              const SizedBox(height: 14),
               Section(
-                title: tr('recent'),
-                padding: const EdgeInsets.fromLTRB(0, 16, 0, 6),
-                child: Column(children: [
-                  for (final e in s.month.take(30))
-                    ExpenseTile(e, onTap: () => _open(context, ExpenseDetailScreen(expense: e))),
-                ]),
+                title: s.budgetCents > 0 ? tr('byCatPct') : tr('byCatPctSpent'),
+                child: CategoryBars(rows: s.byCategory(), base: s.budgetCents > 0 ? s.budgetCents : s.spentCents),
               ),
+              const SizedBox(height: 14),
+              _lastPurchases(context, s),
             ] else
               Padding(
-                padding: const EdgeInsets.symmetric(vertical: 40),
+                padding: const EdgeInsets.symmetric(vertical: 30),
                 child: Text(tr('noExpenses'), textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFF6B7487), height: 1.5)),
               ),
           ],
-        ),
-        floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
-        floatingActionButton: FloatingActionButton.extended(
-          onPressed: () => _scanMenu(context),
-          icon: const Icon(Icons.document_scanner_outlined),
-          label: Text(tr('scan'), style: const TextStyle(fontWeight: FontWeight.w700)),
         ),
       ),
     );
   }
 
+  /// the header: the budget written, the % ring, the bar, Already spent / Remaining, days to go
   Widget _budgetCard(BuildContext context, AppState s) {
-    if (s.budgetCents == 0) {
-      return Section(child: Column(children: [
-        Text(tr('spent'), style: const TextStyle(color: Color(0xFF6B7487))),
-        const SizedBox(height: 4),
-        Text(s.money(s.spentCents), style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800)),
-        const SizedBox(height: 12),
-        FilledButton.tonal(onPressed: () => _open(context, const BudgetScreen()), child: Text(tr('setBudgetFirst'))),
-      ]));
-    }
-    final pct = s.usedPct;
-    final color = levelColor(pct, s.warnPct);
-    final left = s.budgetCents - s.spentCents;
     final from = DateFormat.MMMd(localeOf[lang]).format(s.period().$1);
-    return Section(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      // mockup v3: spent from the start of the budget month to today + the % of the budget in a ring
-      Row(children: [
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(tr('spentFrom', {'d': from}), style: const TextStyle(color: Color(0xFF6B7487), fontSize: 13)),
-          FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
-              child: Text(s.money(s.spentCents), style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: pct >= 100 ? color : null))),
-          Text(tr('budgetOf', {'b': s.money(s.budgetCents, decimals: false)}), style: const TextStyle(color: Color(0xFF6B7487), fontSize: 13)),
-        ])),
-        const SizedBox(width: 12),
-        SizedBox(width: 76, height: 76, child: Stack(alignment: Alignment.center, children: [
-          SizedBox(width: 76, height: 76, child: CircularProgressIndicator(
-            value: (pct / 100).clamp(0, 1), strokeWidth: 8, color: color, backgroundColor: const Color(0xFFE8ECF4), strokeCap: StrokeCap.round)),
-          Column(mainAxisSize: MainAxisSize.min, children: [
-            Text('${pct.floor()}%', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: color)),
-            Text(tr('ofBudget'), style: const TextStyle(fontSize: 9, color: Color(0xFF6B7487))),
-          ]),
-        ])),
-      ]),
-      const SizedBox(height: 10),
-      ClipRRect(
-        borderRadius: BorderRadius.circular(8),
-        child: LinearProgressIndicator(value: (pct / 100).clamp(0, 1), minHeight: 8, color: color, backgroundColor: const Color(0xFFE8ECF4)),
-      ),
-      const SizedBox(height: 8),
-      // both texts may shrink (long amounts, Spanish / French) instead of overflowing
-      Row(children: [
-        Flexible(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(
-            left >= 0 ? '${tr('left')} ${s.money(left)}' : '${tr('overBy')} ${s.money(-left)}',
-            style: TextStyle(fontWeight: FontWeight.w600, color: left >= 0 ? null : color)))),
-        const SizedBox(width: 10),
-        Flexible(child: Align(alignment: Alignment.centerRight, child: FittedBox(fit: BoxFit.scaleDown, child: Text(
-            tr('daysLeft', {'n': s.daysLeft}), style: const TextStyle(color: Color(0xFF6B7487), fontSize: 13))))),
-      ]),
-      if (pct >= s.warnPct) Container(
-        margin: const EdgeInsets.only(top: 10),
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(color: color.withValues(alpha: .1), borderRadius: BorderRadius.circular(10)),
-        child: Row(children: [
-          Icon(pct >= 100 ? Icons.error_outline : Icons.warning_amber_rounded, color: color, size: 20),
-          const SizedBox(width: 8),
-          Expanded(child: Text(pct >= 100 ? tr('exceeded') : tr('near', {'p': pct.floor()}),
-              style: TextStyle(color: color, fontWeight: FontWeight.w600, fontSize: 13))),
-        ]),
-      ),
-    ]));
+    final month = s.monthName(s.period().$1);
+    if (s.budgetCents == 0) {
+      // no budget yet: the month total, and the button to set the budget
+      return BudgetHeaderCard(
+        spentCents: s.spentCents,
+        budgetCents: 0,
+        title: tr('spentFrom', {'d': from}),
+        subtitle: tr('budgetWhy'),
+        extra: FilledButton.tonalIcon(
+          onPressed: () => _open(context, const BudgetScreen()),
+          icon: const Icon(Icons.account_balance_wallet_outlined),
+          label: Text(tr('setBudgetFirst')),
+        ),
+      );
+    }
+    return BudgetHeaderCard(
+      spentCents: s.spentCents,
+      budgetCents: s.budgetCents,
+      title: '${tr('budgetOfM', {'m': month})} · ${s.money(s.budgetCents, decimals: false)}',
+      subtitle: tr('spentFrom', {'d': from}),
+      footer: tr('daysLeft', {'n': s.daysLeft}),
+      warning: true,
+    );
   }
 
-  // each category: amount + its % of the BUDGET (owner 2026-12-15), the bar = the same %
-  Widget _byCategory(AppState s) {
-    final rows = s.byCategory();
+  /// "Add a purchase": the scan box (camera), then the gallery and the manual entry.
+  /// It also says where the purchase goes: the month + what is left of the budget.
+  Widget _scanCard(BuildContext context, AppState s) {
+    final month = s.monthName(s.period().$1);
+    final left = s.budgetCents - s.spentCents;
     return Section(
-      title: s.budgetCents > 0 ? tr('byCatPct') : tr('byCatPctSpent'),
+      padding: const EdgeInsets.all(14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Expanded(child: Text(tr('addPurchase'), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700))),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(color: const Color(0xFFE6F8EE), borderRadius: BorderRadius.circular(999)),
+            child: Text(tr('quickScan'), style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: Color(0xFF15803D))),
+          ),
+        ]),
+        const SizedBox(height: 10),
+        InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => _scan(context, camera: true),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF7F9FD),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFB9C3D6), width: 1.5),
+            ),
+            child: Column(children: [
+              const Icon(Icons.crop_free, size: 26, color: Color(0xFF3B5BDB)),
+              const SizedBox(height: 6),
+              Text(tr('scanTitle'), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 2),
+              Text(tr('scanHelp'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: Color(0xFF6B7487))),
+              if (s.budgetCents > 0) ...[
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                  decoration: BoxDecoration(color: const Color(0xFFE8EDFF), borderRadius: BorderRadius.circular(999)),
+                  child: Text(
+                    left >= 0
+                        ? tr('goesTo', {'m': month, 'a': s.money(left)})
+                        : tr('goesToOver', {'m': month, 'a': s.money(-left)}),
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700,
+                        color: left >= 0 ? const Color(0xFF3B5BDB) : const Color(0xFFDC2626)),
+                  ),
+                ),
+              ],
+            ]),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Row(children: [
+          Expanded(child: OutlinedButton.icon(
+            onPressed: () => _scan(context, camera: false),
+            icon: const Icon(Icons.photo_library_outlined, size: 18),
+            label: Text(tr('gallery'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5)),
+            style: _smallButton,
+          )),
+          const SizedBox(width: 8),
+          Expanded(child: OutlinedButton.icon(
+            onPressed: () => _open(context, const ExpenseFormScreen()),
+            icon: const Icon(Icons.edit_outlined, size: 18),
+            label: Text(tr('manual'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5)),
+            style: _smallButton,
+          )),
+        ]),
+      ]),
+    );
+  }
+
+  static final ButtonStyle _smallButton = OutlinedButton.styleFrom(
+    minimumSize: const Size.fromHeight(40),
+    padding: const EdgeInsets.symmetric(horizontal: 6),
+    side: const BorderSide(color: Color(0xFFE3E7EF)),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+  );
+
+  /// the last 4 purchases + the line that opens the Report with every purchase of the month
+  Widget _lastPurchases(BuildContext context, AppState s) {
+    final month = s.monthName(s.period().$1);
+    return Section(
+      title: tr('last4'),
+      padding: const EdgeInsets.fromLTRB(0, 16, 0, 4),
       child: Column(children: [
-        for (final (c, cents) in rows) Padding(
-          padding: const EdgeInsets.symmetric(vertical: 5),
-          child: Row(children: [
-            CatIcon(c, size: 30),
-            const SizedBox(width: 10),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                Expanded(child: Text(s.catName(c), style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600))),
-                Text(s.money(cents), style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
-              ]),
-              const SizedBox(height: 4),
-              ClipRRect(borderRadius: BorderRadius.circular(4),
-                  child: LinearProgressIndicator(value: (s.pctOf(cents) / 100).clamp(0, 1), minHeight: 6, color: Color(c.color), backgroundColor: const Color(0xFFEEF1F6))),
-            ])),
-            SizedBox(width: 46, child: Text('${s.pctOf(cents)}%', textAlign: TextAlign.right,
-                style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: Color(0xFF3B5BDB)))),
-          ]),
+        for (final e in s.month.take(homePurchases))
+          ExpenseTile(e, onTap: () => _open(context, ExpenseDetailScreen(expense: e))),
+        InkWell(
+          onTap: () => _openReport(context),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+            child: Text(
+              s.month.length == 1 ? tr('seeAllOf1', {'m': month}) : tr('seeAllOf', {'n': s.month.length, 'm': month}),
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Color(0xFF3B5BDB), fontWeight: FontWeight.w700, fontSize: 13),
+            ),
+          ),
         ),
       ]),
     );
@@ -160,20 +199,11 @@ class HomeScreen extends StatelessWidget {
 
   void _open(BuildContext context, Widget page) => Navigator.push(context, MaterialPageRoute(builder: (_) => page));
 
-  /// Scan button: camera / gallery / without receipt
-  void _scanMenu(BuildContext context) => showModalBottomSheet(
-        context: context,
-        showDragHandle: true,
-        builder: (sheet) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
-          ListTile(leading: const Icon(Icons.photo_camera_outlined), title: Text(tr('camera')),
-              onTap: () { Navigator.pop(sheet); _scan(context, camera: true); }),
-          ListTile(leading: const Icon(Icons.photo_library_outlined), title: Text(tr('gallery')),
-              onTap: () { Navigator.pop(sheet); _scan(context, camera: false); }),
-          ListTile(leading: const Icon(Icons.edit_outlined), title: Text(tr('manual')),
-              onTap: () { Navigator.pop(sheet); _open(context, const ExpenseFormScreen()); }),
-          const SizedBox(height: 8),
-        ])),
-      );
+  /// the Report; back from it the home is read again (an expense may have been edited or deleted there)
+  Future<void> _openReport(BuildContext context) async {
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => const ReportScreen()));
+    await AppState.i.reload();
+  }
 
   /// photo -> "Reading the receipt…" -> the New expense screen with the total already filled
   Future<void> _scan(BuildContext context, {required bool camera}) async {

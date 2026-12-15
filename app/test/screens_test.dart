@@ -8,6 +8,7 @@ import 'package:budget_controle/data/app_state.dart';
 import 'package:budget_controle/data/db.dart';
 import 'package:budget_controle/screens/expense_form.dart';
 import 'package:budget_controle/screens/home.dart';
+import 'package:budget_controle/screens/widgets.dart';
 import 'package:budget_controle/logic/receipt_parser.dart';
 
 Future<void> phone(WidgetTester t, Widget page) async {
@@ -43,6 +44,41 @@ void main() {
     expect(find.text('34%'), findsOneWidget); // Groceries 512,30 of 1.500
   });
 
+  // mockup v5 (owner 2026-12-16): the header must SAY the budget, with Already spent / Remaining
+  testWidgets('Home header: the budget is written, Already spent and Remaining', (t) async {
+    await phone(t, const HomeScreen());
+    expect(t.takeException(), isNull);
+    expect(find.textContaining('Budget of'), findsOneWidget);
+    expect(find.textContaining('1,500'), findsOneWidget); // the budget itself
+    expect(find.text('Already spent'), findsOneWidget);
+    expect(find.text('Remaining'), findsOneWidget);
+    expect(find.text('€269.60'), findsOneWidget); // 1.500 - 1.230,40 left
+  });
+
+  // the scan part: its own card, and it says where the purchase goes
+  testWidgets('Home: the "Add a purchase" card with the scan box', (t) async {
+    await phone(t, const HomeScreen());
+    expect(t.takeException(), isNull);
+    expect(find.text('Add a purchase'), findsOneWidget);
+    expect(find.text('Scan your receipt'), findsOneWidget);
+    expect(find.textContaining('goes to'), findsOneWidget);
+  });
+
+  // the home keeps only the last 4 purchases, the rest is on the Report screen
+  testWidgets('Home: only the last 4 purchases + the line to the Report', (t) async {
+    final s = AppState.i;
+    final kept = s.month;
+    addTearDown(() => s.month = kept);
+    final now = DateTime.now();
+    s.month = [for (var i = 0; i < 6; i++) Expense(id: 100 + i, cents: 1000 + i, store: 'Shop ', date: now, categoryId: 1)];
+    await phone(t, const HomeScreen());
+    expect(t.takeException(), isNull);
+    await t.drag(find.byType(ListView), const Offset(0, -600)); // the purchases are at the bottom of the page
+    await t.pump();
+    expect(find.byType(ExpenseTile), findsNWidgets(4));
+    expect(find.textContaining('See the 6 purchases of'), findsOneWidget);
+  });
+
   testWidgets('New expense: compact, Save visible without scrolling, 9 categories', (t) async {
     await phone(t, const ExpenseFormScreen(scan: ReceiptResult(total: 3.30, sure: true, store: 'MERCADONA, S.A.'), photo: null));
     expect(t.takeException(), isNull);
@@ -52,5 +88,14 @@ void main() {
     expect(find.text('Coffee'), findsOneWidget);
     // the last category tile is visible too (no scroll needed on a normal phone)
     expect(t.getRect(find.text('Coffee')).bottom, lessThan(t.getRect(save).top));
+  });
+
+  testWidgets('Home without a budget: month total + Set your monthly budget, no overflow', (t) async {
+    AppState.i.budgetCents = 0;
+    addTearDown(() => AppState.i.budgetCents = 150000);
+    await phone(t, const HomeScreen());
+    expect(t.takeException(), isNull);
+    expect(find.text('Set your monthly budget'), findsOneWidget);
+    expect(find.textContaining('to today'), findsOneWidget);
   });
 }
